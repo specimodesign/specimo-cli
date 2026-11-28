@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-const VERSION = '0.1.0';
+const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const DEFAULT_API = 'https://api.specimo.design';
 const TOKEN_FORMATS = ['css', 'scss', 'tailwind', 'json', 'swift', 'compose', 'android', 'react-native'];
 const CRED_FILE = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'specimo', 'credentials.json');

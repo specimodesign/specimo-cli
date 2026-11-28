@@ -50,7 +50,8 @@ test('--help and -v work without a token', async () => {
   assert.equal(h.code, 0);
   assert.match(h.stdout, /Usage: specimo <command>/);
   const v = await run(['-v']);
-  assert.match(v.stdout.trim(), /^\d+\.\d+\.\d+$/);
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(v.stdout.trim(), pkg.version, '-v reports the published version');
 });
 
 test('without a token it explains how to get one', async () => {
