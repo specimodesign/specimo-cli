@@ -28,7 +28,7 @@ Usage: specimo <command> [options]
   tokens [--format css] [--out <file>]
                                  Write design tokens as code (${TOKEN_FORMATS.join(', ')})
   screens                        List screens with their status
-  screen <key> [--out <dir>] [--target react|react-native|swiftui] [--version approved|latest|<n>]
+  screen <key> [--out <dir>] [--target react|react-native|swiftui|compose] [--version approved|latest|<n>]
                                  Write a screen as code (React: <Name>.tsx + <Name>.css)
   component <key>                Print one component: variants, docs, code mappings
   call <tool> [json-args]        Call any Specimo MCP tool and print the result
@@ -86,7 +86,7 @@ const AGENT_BLOCK = (project) => `${BLOCK_START}
 This repo is linked to the Specimo project "${project}". Use the \`specimo\` CLI for anything that becomes a file; it
 writes straight to disk, so the file never passes through your context:
 - \`specimo tokens --format css --out src/styles/tokens.css\` (formats: ${TOKEN_FORMATS.join(', ')})
-- \`specimo screen <key> --out src/screens\` (React files for an approved screen; \`--target react-native\` for React Native, \`--target swiftui\` for iOS; \`--version latest\` for a draft)
+- \`specimo screen <key> --out src/screens\` (React files for an approved screen; \`--target react-native\` for React Native, \`--target swiftui\` for iOS, \`--target compose\` for Android; \`--version latest\` for a draft)
 - \`specimo context\` (compact design context), \`specimo screens\`, \`specimo component <key>\`
 An exported screen is complete (fonts, images, component styles): import it and load tokens.css once; don't read the
 generated files back or fetch the same screen over MCP. Use the Specimo MCP tools for conversation: reviews, comments,
@@ -151,7 +151,7 @@ const commands = {
 
   async screen() {
     const key = positionals[1];
-    if (!key) die('usage: specimo screen <key> [--out <dir>] [--target react|react-native|swiftui] [--version approved|latest|<n>]');
+    if (!key) die('usage: specimo screen <key> [--out <dir>] [--target react|react-native|swiftui|compose] [--version approved|latest|<n>]');
     const version = opt.version ? (/^\d+$/.test(opt.version) ? Number(opt.version) : opt.version) : undefined;
     const r = await call('export_screen', { screen: key, ...(opt.target ? { target: opt.target } : {}), ...(version !== undefined ? { version } : {}) });
     const dir = opt.out || '.';
@@ -164,7 +164,10 @@ const commands = {
       r.states.length > 1 ? `States: ${r.states.join(', ')} (state prop)` : '',
       r.i18nKeys.length ? `i18n keys: ${r.i18nKeys.length} (t prop)` : '',
       r.todos.length ? `TODO:\n${r.todos.map((t) => `  - ${t}`).join('\n')}` : '',
-      ...(r.target === 'swiftui'
+      ...(r.target === 'compose'
+        ? [`Complete: ${r.componentName}.kt is the screen in Jetpack Compose; SpecimoSupport.kt holds its shared helpers. Add both to`,
+           `the app module and the design tokens once (specimo tokens --format compose --out <dir>/DesignTokens.kt)${r.todos.length ? '; resolve the TODOs above' : ''}.`]
+        : r.target === 'swiftui'
         ? [`Complete: ${r.componentName}.swift is the screen in SwiftUI; SpecimoSupport.swift holds its shared helpers. Add both to the`,
            `Xcode target and the design tokens once (specimo tokens --format swift --out <dir>/DesignTokens.swift)${r.todos.length ? '; resolve the TODOs above' : ''}.`]
         : r.target === 'react-native'
