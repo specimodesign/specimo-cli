@@ -10,6 +10,7 @@ specimo init                          # links the repo (.specimo.json) and adds 
 specimo tokens --format css --out src/styles/tokens.css
 specimo tokens --format react-native  # writes theme.ts
 specimo screen checkout --out src/screens   # React: Checkout.tsx + Checkout.css (approved version)
+specimo screen checkout --target react-native --out src/screens   # React Native: Checkout.tsx with a StyleSheet (needs theme.ts)
 specimo screens                       # list screens and their status
 specimo context                       # compact design context
 specimo component button              # one component: variants, docs, code mappings
