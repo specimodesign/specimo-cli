@@ -1,0 +1,43 @@
+{
+  "name": "@specimo/cli",
+  "version": "0.1.1",
+  "description": "Specimo CLI: pull design tokens and screen code straight into your repo; pairs with the Specimo MCP server.",
+  "type": "module",
+  "bin": {
+    "specimo": "bin/specimo.mjs"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "homepage": "https://specimo.design/docs/connect-agents",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/specimodesign/specimo-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/specimodesign/specimo-cli/issues"
+  },
+  "keywords": [
+    "specimo",
+    "design-system",
+    "design-tokens",
+    "mcp",
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "cli"
+  ],
+  "author": "Specimo (https://specimo.design)",
+  "publishConfig": {
+    "access": "public"
+  }
+}

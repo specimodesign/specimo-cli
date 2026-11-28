@@ -1,0 +1,200 @@
+#!/usr/bin/env node
+// Specimo CLI (DSGN-133). A thin client over the Specimo MCP server: files go straight to disk, so they never pass
+// through an agent's context. Zero dependencies, Node 20+.
+//
+// Token: --token, then $SPECIMO_TOKEN, then ~/.config/specimo/credentials.json (written by `specimo login`, mode 0600).
+// API:   --api, then $SPECIMO_API, then .specimo.json in the repo, then https://api.specimo.design.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+
+const VERSION = '0.1.0';
+const DEFAULT_API = 'https://api.specimo.design';
+const TOKEN_FORMATS = ['css', 'scss', 'tailwind', 'json', 'swift', 'compose', 'android', 'react-native'];
+const CRED_FILE = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'specimo', 'credentials.json');
+const BLOCK_START = '<!-- specimo:start -->';
+const BLOCK_END = '<!-- specimo:end -->';
+
+const HELP = `specimo ${VERSION}: your design system and screens, as files
+
+Usage: specimo <command> [options]
+
+  login --token <adp_…>          Save a project token for this machine (or set SPECIMO_TOKEN)
+  init [--file AGENTS.md]        Link this repo: writes .specimo.json and an agent instructions block
+  status                         Show the API, project and token scope in use
+  context [--sections a,b] [--full]
+                                 Print the project's compact design context
+  tokens [--format css] [--out <file>]
+                                 Write design tokens as code (${TOKEN_FORMATS.join(', ')})
+  screens                        List screens with their status
+  screen <key> [--out <dir>] [--target react] [--version approved|latest|<n>]
+                                 Write a screen as code (React: <Name>.tsx + <Name>.css)
+  component <key>                Print one component: variants, docs, code mappings
+  call <tool> [json-args]        Call any Specimo MCP tool and print the result
+
+Options: --token <t>  --api <url>  --json (machine-readable output)  -h, --help  -v, --version
+`;
+
+const { values: opt, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    token: { type: 'string' }, api: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' }, target: { type: 'string' },
+    version: { type: 'string' }, sections: { type: 'string' }, full: { type: 'boolean' }, file: { type: 'string' }, json: { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' }, 'show-version': { type: 'boolean', short: 'v' },
+  },
+});
+
+const die = (msg, code = 1) => { process.stderr.write(`specimo: ${msg}\n`); process.exit(code); };
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const findUp = (name, dir = process.cwd()) => { for (let d = dir; ; d = path.dirname(d)) { const f = path.join(d, name); if (fs.existsSync(f)) return f; if (path.dirname(d) === d) return null; } };
+const repoConfigFile = () => findUp('.specimo.json');
+const apiUrl = () => (opt.api || process.env.SPECIMO_API || readJson(repoConfigFile() ?? '')?.api || DEFAULT_API).replace(/\/+$/, '');
+const token = () => opt.token || process.env.SPECIMO_TOKEN || readJson(CRED_FILE)?.[apiUrl()]?.token || null;
+
+let rpcId = 0;
+/** One MCP tools/call over Streamable HTTP (the server is stateless and answers with JSON). */
+async function call(tool, args = {}) {
+  const t = token();
+  if (!t) die('no token. Run `specimo login --token <adp_…>` or set SPECIMO_TOKEN (Project → Connect agent in Specimo).');
+  let res;
+  try {
+    res = await fetch(`${apiUrl()}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${t}`, 'user-agent': `specimo-cli/${VERSION}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name: tool, arguments: args } }),
+    });
+  } catch (e) { die(`cannot reach ${apiUrl()}: ${e.message}`); }
+  if (res.status === 401) die('the token was rejected (revoked or expired). Create a new one in Specimo → Project → Connect agent.');
+  const raw = await res.text();
+  const body = raw.startsWith('event:') || raw.startsWith('data:') ? JSON.parse(raw.split('\n').find((l) => l.startsWith('data:')).slice(5)) : JSON.parse(raw);
+  if (body.error) die(body.error.message ?? 'MCP error');
+  const text = body.result?.content?.[0]?.text ?? '';
+  if (body.result?.isError) die(text.replace(/^MCP error -?\d+:\s*/, ''));
+  try { return JSON.parse(text); } catch { return text; }
+}
+
+function writeFile(file, content) {
+  fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  fs.writeFileSync(file, content);
+  return { file, bytes: Buffer.byteLength(content) };
+}
+const out = (human, data) => process.stdout.write((opt.json ? JSON.stringify(data, null, 2) : human) + '\n');
+
+const AGENT_BLOCK = (project) => `${BLOCK_START}
+## Specimo (design system)
+This repo is linked to the Specimo project "${project}". Use the \`specimo\` CLI for anything that becomes a file; it
+writes straight to disk, so the file never passes through your context:
+- \`specimo tokens --format css --out src/styles/tokens.css\` (formats: ${TOKEN_FORMATS.join(', ')})
+- \`specimo screen <key> --out src/screens\` (React files for an approved screen; \`--version latest\` for a draft)
+- \`specimo context\` (compact design context), \`specimo screens\`, \`specimo component <key>\`
+An exported screen is complete (fonts, images, component styles): import it and load tokens.css once; don't read the
+generated files back or fetch the same screen over MCP. Use the Specimo MCP tools for conversation: reviews, comments,
+saving new screen versions. Never copy token values or re-create a screen by hand when the CLI can write it.
+${BLOCK_END}`;
+
+const commands = {
+  async login() {
+    const t = opt.token || positionals[1];
+    if (!t || !/^adp_/.test(t)) die('usage: specimo login --token <adp_…>');
+    const creds = readJson(CRED_FILE) ?? {};
+    creds[apiUrl()] = { token: t, savedAt: new Date().toISOString() };
+    fs.mkdirSync(path.dirname(CRED_FILE), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(CRED_FILE, JSON.stringify(creds, null, 2), { mode: 0o600 });
+    fs.chmodSync(CRED_FILE, 0o600);
+    opt.token = t;
+    const name = await projectName();
+    out(`Saved token for ${apiUrl()} (project "${name}") in ${CRED_FILE}`, { api: apiUrl(), project: name, file: CRED_FILE });
+  },
+
+  async init() {
+    const name = await projectName();
+    const cfg = { api: apiUrl(), project: name };
+    writeFile('.specimo.json', JSON.stringify(cfg, null, 2) + '\n');
+    const target = opt.file || ['AGENTS.md', 'CLAUDE.md'].find((f) => fs.existsSync(f)) || 'AGENTS.md';
+    const prev = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
+    const block = AGENT_BLOCK(name);
+    const next = prev.includes(BLOCK_START) ? prev.replace(new RegExp(`${BLOCK_START}[\\s\\S]*?${BLOCK_END}`), block) : `${prev}${prev && !prev.endsWith('\n') ? '\n' : ''}${prev ? '\n' : ''}${block}\n`;
+    fs.writeFileSync(target, next);
+    out(`Linked to "${name}". Wrote .specimo.json and the agent block in ${target}. The token stays out of the repo.`, { ...cfg, agentsFile: target });
+  },
+
+  async status() {
+    const ctx = await call('get_project_context');
+    const project = ctx.match(/^# Design context: (.+)$/m)?.[1] ?? '?';
+    const scope = ctx.match(/Token scope: `([^`]+)`/)?.[1] ?? '?';
+    out(`API ${apiUrl()}\nProject ${project}\nToken scope ${scope}`, { api: apiUrl(), project, scope });
+  },
+
+  async context() {
+    const args = opt.full ? { detail: 'full' } : opt.sections ? { sections: opt.sections.split(',').map((s) => s.trim()) } : {};
+    const ctx = await call('get_project_context', args);
+    out(ctx, { context: ctx });
+  },
+
+  async tokens() {
+    const format = opt.format || 'css';
+    if (!TOKEN_FORMATS.includes(format)) die(`--format must be one of ${TOKEN_FORMATS.join(', ')}`);
+    const text = await call('export_tokens', { format });
+    const m = typeof text === 'string' ? text.match(/^\/\/ (\S+)\n([\s\S]*)$/) : null;
+    const content = m ? m[2] : String(text);
+    const file = opt.out || (m ? m[1] : `tokens.${format}`);
+    const w = writeFile(file, content);
+    out(`Wrote ${w.file} (${format}, ${w.bytes} bytes)`, { ...w, format });
+  },
+
+  async screens() {
+    const list = await call('list_screens');
+    const rows = (Array.isArray(list) ? list : list.items ?? []).map((s) => `${s.key}\t${s.status}${s.route ? `\t${s.route}` : ''}\t${s.name}`);
+    out(rows.join('\n') || 'No screens yet.', list);
+  },
+
+  async screen() {
+    const key = positionals[1];
+    if (!key) die('usage: specimo screen <key> [--out <dir>] [--target react] [--version approved|latest|<n>]');
+    const version = opt.version ? (/^\d+$/.test(opt.version) ? Number(opt.version) : opt.version) : undefined;
+    const r = await call('export_screen', { screen: key, ...(opt.target ? { target: opt.target } : {}), ...(version !== undefined ? { version } : {}) });
+    const dir = opt.out || '.';
+    const written = r.files.map((f) => writeFile(path.join(dir, f.path), f.content));
+    const summary = [
+      `Wrote ${written.map((w) => w.file).join(', ')} (screen "${r.screen}" v${r.version}${r.approved ? ', approved' : ', NOT approved'})`,
+      r.mappedComponents.length ? `Imports your components: ${r.mappedComponents.join(', ')}` : '',
+      r.inlinedComponents.length ? `Inlined (no code mapping yet): ${r.inlinedComponents.join(', ')}` : '',
+      r.styledComponents?.length ? `Component styles included: ${r.styledComponents.join(', ')}` : '',
+      r.states.length > 1 ? `States: ${r.states.join(', ')} (state prop)` : '',
+      r.i18nKeys.length ? `i18n keys: ${r.i18nKeys.length} (t prop)` : '',
+      r.todos.length ? `TODO:\n${r.todos.map((t) => `  - ${t}`).join('\n')}` : '',
+      `Complete: ${r.componentName}.tsx (default export) renders the screen as designed, with fonts, images and component styles`,
+      `included. Import it, load tokens.css once (specimo tokens --format css --out <path>/tokens.css)${r.todos.length ? ' and resolve the TODOs above' : ''}.`,
+      'No need to read the files back or fetch the screen over MCP.',
+    ].filter(Boolean).join('\n');
+    out(summary, { ...r, files: written });
+  },
+
+  async component() {
+    const key = positionals[1];
+    if (!key) die('usage: specimo component <key>');
+    const c = await call('get_component', { key });
+    out(typeof c === 'string' ? c : JSON.stringify(c, null, 2), c);
+  },
+
+  async call() {
+    const tool = positionals[1];
+    if (!tool) die('usage: specimo call <tool> [json-args]');
+    let args = {};
+    if (positionals[2]) { try { args = JSON.parse(positionals[2]); } catch { die('json-args must be valid JSON'); } }
+    const r = await call(tool, args);
+    out(typeof r === 'string' ? r : JSON.stringify(r, null, 2), r);
+  },
+};
+
+async function projectName() {
+  const ctx = await call('get_project_context', { sections: ['brand'] });
+  return ctx.match(/^# Design context: (.+)$/m)?.[1] ?? 'unknown';
+}
+
+const cmd = positionals[0];
+if (opt['show-version']) out(VERSION, { version: VERSION });
+else if (opt.help || !cmd) process.stdout.write(HELP);
+else if (!commands[cmd]) die(`unknown command "${cmd}". Run specimo --help.`);
+else await commands[cmd]();
