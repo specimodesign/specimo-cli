@@ -8,6 +8,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+// `specimo check …` (DSGN-182) lives in @specimo/check (it needs a browser); keep this CLI dependency-free and delegate.
+if (process.argv[2] === 'check') {
+  const args = process.argv.slice(3);
+  let bin = null;
+  try {
+    const pkg = createRequire(path.join(process.cwd(), 'noop.js')).resolve('@specimo/check/package.json');
+    bin = path.join(path.dirname(pkg), 'bin', 'specimo-check.js');
+  } catch {}
+  const r = bin ? spawnSync(process.execPath, [bin, ...args], { stdio: 'inherit' }) : spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['-y', '@specimo/check@latest', ...args], { stdio: 'inherit' });
+  process.exit(r.status ?? 2);
+}
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const DEFAULT_API = 'https://api.specimo.design';
@@ -32,6 +46,8 @@ Usage: specimo <command> [options]
                                  Write a screen as code (React: <Name>.tsx + <Name>.css)
   component <key>                Print one component: variants, docs, code mappings
   call <tool> [json-args]        Call any Specimo MCP tool and print the result
+  check [--base-url <url>] [--screen <key>]
+                                 Compare your running app with the approved designs (uses @specimo/check)
 
 Options: --token <t>  --api <url>  --json (machine-readable output)  -h, --help  -v, --version
 `;
@@ -88,6 +104,9 @@ writes straight to disk, so the file never passes through your context:
 - \`specimo tokens --format css --out src/styles/tokens.css\` (formats: ${TOKEN_FORMATS.join(', ')})
 - \`specimo screen <key> --out src/screens\` (React files for an approved screen; \`--target vue|angular|html\` for those, \`--target react-native\` for React Native, \`--target swiftui\` for iOS, \`--target compose\` for Android; \`--version latest\` for a draft)
 - \`specimo context\` (compact design context), \`specimo screens\`, \`specimo component <key>\`
+- \`specimo check --base-url http://localhost:3000 --screen <key>\` before opening a PR that implements a screen: it compares
+  the running app with the approved design (keep the \`data-specimo-id\` attributes from exported code; never lower
+  severities in .specimo.json to make it pass)
 An exported screen is complete (fonts, images, component styles): import it and load tokens.css once; don't read the
 generated files back or fetch the same screen over MCP. Use the Specimo MCP tools for conversation: reviews, comments,
 saving new screen versions. Never copy token values or re-create a screen by hand when the CLI can write it.

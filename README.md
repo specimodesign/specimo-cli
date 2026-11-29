@@ -15,6 +15,7 @@ specimo screens                       # list screens and their status
 specimo context                       # compact design context
 specimo component button              # one component: variants, docs, code mappings
 specimo call get_tokens '{"prefix":"color.status"}'   # any MCP tool
+specimo check --base-url http://localhost:3000   # does the running app match the approved designs?
 ```
 
 Token formats: css, scss, tailwind, json, swift, compose, android, react-native.
@@ -22,6 +23,10 @@ Token formats: css, scss, tailwind, json, swift, compose, android, react-native.
 **Hybrid mode.** `specimo init` writes a short block into your agent instructions: use the CLI for anything that
 becomes a file, and the Specimo MCP tools for conversation (reviews, comments, saving screen versions). MCP keeps
 working on its own when the CLI isn't installed.
+
+**Shipped parity.** `specimo check` hands off to [`@specimo/check`](https://github.com/specimodesign/specimo-check)
+(installed in your project, otherwise run through npx), which renders each approved screen and your running app in the
+same browser and reports what differs, element by element. It needs Chromium (`npx playwright install chromium`).
 
 **Credentials.** `--token`, then `SPECIMO_TOKEN`, then `~/.config/specimo/credentials.json` (mode 0600). The token is
 never written into the repo. Point at another server with `--api` or `SPECIMO_API`.
