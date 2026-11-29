@@ -108,7 +108,8 @@ writes straight to disk, so the file never passes through your context:
 - \`specimo context\` (compact design context), \`specimo screens\`, \`specimo component <key>\`
 - \`specimo check --base-url http://localhost:3000 --screen <key>\` before opening a PR that implements a screen: it compares
   the running app with the approved design (keep the \`data-specimo-id\` attributes from exported code; never lower
-  severities in .specimo.json to make it pass)
+  severities in .specimo.json to make it pass). If the "Specimo shipped parity" CI job fails, read its
+  "For coding agents" block in the job log first: it lists every blocking difference and a fix prompt
 An exported screen is complete (fonts, images, component styles): import it and load tokens.css once; don't read the
 generated files back or fetch the same screen over MCP. Use the Specimo MCP tools for conversation: reviews, comments,
 saving new screen versions. Never copy token values or re-create a screen by hand when the CLI can write it.
