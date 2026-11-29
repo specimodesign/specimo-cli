@@ -155,9 +155,9 @@ const commands = {
     const format = opt.format || 'css';
     if (!TOKEN_FORMATS.includes(format)) die(`--format must be one of ${TOKEN_FORMATS.join(', ')}`);
     const text = await call('export_tokens', { format });
-    const m = typeof text === 'string' ? text.match(/^\/\/ (\S+)\n([\s\S]*)$/) : null;
-    const content = m ? m[2] : String(text);
-    const file = opt.out || (m ? m[1] : `tokens.${format}`);
+    const m = typeof text === 'string' ? text.match(/^(?:\/\/ (\S+)|\/\* (\S+) \*\/)\n([\s\S]*)$/) : null;
+    const content = m ? m[3] : String(text);
+    const file = opt.out || (m ? m[1] ?? m[2] : `tokens.${format}`);
     const w = writeFile(file, content);
     out(`Wrote ${w.file} (${format}, ${w.bytes} bytes)`, { ...w, format });
   },
