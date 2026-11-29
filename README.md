@@ -16,6 +16,7 @@ specimo context                       # compact design context
 specimo component button              # one component: variants, docs, code mappings
 specimo call get_tokens '{"prefix":"color.status"}'   # any MCP tool
 specimo check --base-url http://localhost:3000   # does the running app match the approved designs?
+specimo lint tokens src               # hard-coded colours and sizes that should be design tokens
 ```
 
 Token formats: css, scss, tailwind, json, swift, compose, android, react-native.

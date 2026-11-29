@@ -12,8 +12,9 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 // `specimo check …` (DSGN-182) lives in @specimo/check (it needs a browser); keep this CLI dependency-free and delegate.
-if (process.argv[2] === 'check') {
-  const args = process.argv.slice(3);
+if (process.argv[2] === 'check' || process.argv[2] === 'lint') {
+  // `specimo lint tokens` (DSGN-196) is the same package's `lint` subcommand.
+  const args = process.argv[2] === 'lint' ? process.argv.slice(2) : process.argv.slice(3);
   let bin = null;
   try {
     const pkg = createRequire(path.join(process.cwd(), 'noop.js')).resolve('@specimo/check/package.json');
@@ -48,6 +49,7 @@ Usage: specimo <command> [options]
   call <tool> [json-args]        Call any Specimo MCP tool and print the result
   check [--base-url <url>] [--screen <key>]
                                  Compare your running app with the approved designs (uses @specimo/check)
+  lint tokens [paths…]           Find hard-coded colours and sizes that should be design tokens
 
 Options: --token <t>  --api <url>  --json (machine-readable output)  -h, --help  -v, --version
 `;
