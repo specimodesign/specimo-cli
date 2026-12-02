@@ -115,7 +115,7 @@ writes straight to disk, so the file never passes through your context:
 - \`specimo tokens --format css --out src/styles/tokens.css\` (formats: ${TOKEN_FORMATS.join(', ')})
 - \`specimo screen <key> --out src/screens\` (React files for an approved screen; \`--target vue|angular|html\` for those, \`--target react-native\` for React Native, \`--target swiftui\` for iOS, \`--target compose\` for Android; \`--version latest\` for a draft)
 - \`specimo context\` (compact design context), \`specimo screens\`, \`specimo component <key>\`
-- Moving an existing app into Specimo: \`specimo import tokens <files…>\` (CSS variables, Tailwind, DTCG JSON, TS token objects; \`--dry-run\` first) instead of re-creating tokens over MCP
+- Moving an existing app into Specimo, in order: \`specimo import tokens <files…>\` (CSS, Tailwind, DTCG, TS objects, .xcassets, Swift, Android resources, Compose), then \`specimo import components\` (\`--base-url … --component key=selector\`, \`--storybook <url>\`, or \`--native ios|android\` for previews), then \`specimo import screens\` (\`--base-url … --route …\`, or \`--native ios|android --snapshots <dir>\`). Use \`--dry-run\` first; never re-create an existing app over MCP
 - \`specimo check --base-url http://localhost:3000 --screen <key>\` before opening a PR that implements a screen: it compares
   the running app with the approved design (keep the \`data-specimo-id\` attributes from exported code; never lower
   severities in .specimo.json to make it pass). If the "Specimo shipped parity" CI job fails, read its

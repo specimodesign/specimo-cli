@@ -114,3 +114,21 @@ test('tokens pointing at variables defined outside the files are skipped, transi
   assert.deepEqual(r.tokens.map((t) => t.name), ['color.text']);
   assert.deepEqual(r.skipped.map((s) => s.name), ['font.sans', 'font.body']);
 });
+
+test('DSGN-252: React Native theme files load with react-native, Tamagui and Restyle stubbed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rn-'));
+  writeFileSync(join(dir, 'theme.ts'), `import { StyleSheet, Platform } from 'react-native';\nexport const colors = { primary: '#3355ff', text: Platform.select({ ios: '#111111', android: '#222222' }) };\nexport const spacing = { md: 16 };\nexport const styles = StyleSheet.create({ card: { borderRadius: 12 } });`);
+  const rn = byName(readTokenFile(join(dir, 'theme.ts')));
+  assert.equal(rn['colors.primary'].value, '#3355ff');
+  assert.equal(rn['colors.text'].value, '#111111');
+  assert.equal(rn['spacing.md'].value, '16px');
+  assert.equal(rn['styles.card.border.radius'].type, 'radius');
+  writeFileSync(join(dir, 'tamagui.config.ts'), `import { createTokens } from 'tamagui';\nexport const tokens = createTokens({ color: { brand: '#ff5500' }, space: { 4: 16 }, radius: { 2: 8 } });`);
+  const tg = byName(readTokenFile(join(dir, 'tamagui.config.ts')));
+  assert.equal(tg['color.brand'].value, '#ff5500');
+  assert.equal(tg['radius.2'].type, 'radius');
+  writeFileSync(join(dir, 'restyle.js'), `import { createTheme } from '@shopify/restyle';\nexport default createTheme({ colors: { mainBackground: '#fafafa' }, spacing: { s: 8 }, borderRadii: { m: 10 } });`);
+  const rs = byName(readTokenFile(join(dir, 'restyle.js')));
+  assert.equal(rs['colors.main.background'].value, '#fafafa');
+  assert.equal(rs['border.radii.m'].type, 'radius');
+});
