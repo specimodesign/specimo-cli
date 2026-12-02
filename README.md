@@ -19,6 +19,36 @@ specimo call get_tokens '{"prefix":"color.status"}'   # any MCP tool
 
 Token formats: css, scss, tailwind, json, swift, compose, android, react-native.
 
+**Moving an existing app into Specimo.** Import instead of re-creating things by hand:
+
+```bash
+specimo import tokens src/styles/tokens.css tailwind.config.ts --dry-run   # shows the plan, writes nothing
+specimo import tokens src/styles/tokens.css tailwind.config.ts             # tokens wait in Import review
+```
+
+Reads CSS custom properties (`:root`, dark blocks and `[data-theme]` as modes, Tailwind v4 `@theme`), `tailwind.config.*`,
+DTCG / Style Dictionary JSON and JS/TS token objects. Re-running only changes what changed.
+
+Then components, from a page of your running app that shows them (a style guide, or any page), or from Storybook:
+
+```bash
+specimo import components --base-url http://localhost:3000 --route /styleguide --component button=.btn --component card=.card
+specimo import components --storybook https://storybook.example.com
+```
+
+Each matching element becomes a variant (named by `data-specimo-variant` or a modifier class such as `btn--primary`);
+its label becomes the slot. Elements marked `data-specimo-component="key"` are found without a selector.
+
+Then screens, from your running app (needs `@specimo/check`, which brings a headless browser):
+
+```bash
+specimo import screens --base-url http://localhost:3000 --route / --route /events=event-list --dry-run
+specimo import screens --base-url http://localhost:3000 --route / --route /events=event-list --storage-state auth.json
+```
+
+Each route becomes a draft screen: values that equal a token use it, components are recognized by class name, text,
+links and icons are kept. Values without a token stay as they are and are listed with a suggested token name.
+
 **Hybrid mode.** `specimo init` writes a short block into your agent instructions: use the CLI for anything that
 becomes a file, and the Specimo MCP tools for conversation (reviews, comments, saving screen versions). MCP keeps
 working on its own when the CLI isn't installed.

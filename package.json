@@ -1,6 +1,6 @@
 {
   "name": "@specimo/cli",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Specimo CLI: pull design tokens and screen code straight into your repo; pairs with the Specimo MCP server.",
   "type": "module",
   "bin": {
@@ -8,6 +8,7 @@
   },
   "files": [
     "bin",
+    "lib",
     "README.md",
     "LICENSE"
   ],

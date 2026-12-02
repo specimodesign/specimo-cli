@@ -12,9 +12,10 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 // `specimo check …` (DSGN-182) lives in @specimo/check (it needs a browser); keep this CLI dependency-free and delegate.
-if (process.argv[2] === 'check' || process.argv[2] === 'lint') {
-  // `specimo lint tokens` (DSGN-196) is the same package's `lint` subcommand.
-  const args = process.argv[2] === 'lint' ? process.argv.slice(2) : process.argv.slice(3);
+const importScreens = process.argv[2] === 'import' && (process.argv[3] === 'screens' || (process.argv[3] === 'components' && !process.argv.includes('--storybook')));
+if (process.argv[2] === 'check' || process.argv[2] === 'lint' || importScreens) {
+  // `specimo lint tokens` (DSGN-196) and `specimo import screens` (DSGN-250, needs a browser) are the same package's subcommands.
+  const args = process.argv[2] === 'lint' || importScreens ? process.argv.slice(2) : process.argv.slice(3);
   let bin = null;
   try {
     const pkg = createRequire(path.join(process.cwd(), 'noop.js')).resolve('@specimo/check/package.json');
@@ -50,6 +51,13 @@ Usage: specimo <command> [options]
   check [--base-url <url>] [--screen <key>]
                                  Compare your running app with the approved designs (uses @specimo/check)
   lint tokens [paths…]           Find hard-coded colours and sizes that should be design tokens
+  import tokens <files…> [--dry-run] [--platform web] [--source <name>]
+                                 Move an existing app's tokens into Specimo (CSS variables, Tailwind config,
+                                 DTCG/Style Dictionary JSON, JS/TS token objects); they wait in import review
+  import components --base-url <url> --route /styleguide --component button=.btn [--dry-run]
+                                 Capture components from the running app (or --storybook <url>); variants from matches
+  import screens --base-url <url> --route / --route /events [--dry-run]
+                                 Capture screens from the running app and import them as drafts (uses @specimo/check)
 
 Options: --token <t>  --api <url>  --json (machine-readable output)  -h, --help  -v, --version
 `;
@@ -59,6 +67,7 @@ const { values: opt, positionals } = parseArgs({
   options: {
     token: { type: 'string' }, api: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' }, target: { type: 'string' },
     version: { type: 'string' }, sections: { type: 'string' }, full: { type: 'boolean' }, file: { type: 'string' }, json: { type: 'boolean' },
+    'dry-run': { type: 'boolean' }, platform: { type: 'string' }, source: { type: 'string' }, storybook: { type: 'string' },
     help: { type: 'boolean', short: 'h' }, 'show-version': { type: 'boolean', short: 'v' },
   },
 });
@@ -106,6 +115,7 @@ writes straight to disk, so the file never passes through your context:
 - \`specimo tokens --format css --out src/styles/tokens.css\` (formats: ${TOKEN_FORMATS.join(', ')})
 - \`specimo screen <key> --out src/screens\` (React files for an approved screen; \`--target vue|angular|html\` for those, \`--target react-native\` for React Native, \`--target swiftui\` for iOS, \`--target compose\` for Android; \`--version latest\` for a draft)
 - \`specimo context\` (compact design context), \`specimo screens\`, \`specimo component <key>\`
+- Moving an existing app into Specimo: \`specimo import tokens <files…>\` (CSS variables, Tailwind, DTCG JSON, TS token objects; \`--dry-run\` first) instead of re-creating tokens over MCP
 - \`specimo check --base-url http://localhost:3000 --screen <key>\` before opening a PR that implements a screen: it compares
   the running app with the approved design (keep the \`data-specimo-id\` attributes from exported code; never lower
   severities in .specimo.json to make it pass). If the "Specimo shipped parity" CI job fails, read its
@@ -115,7 +125,54 @@ generated files back or fetch the same screen over MCP. Use the Specimo MCP tool
 saving new screen versions. Never copy token values or re-create a screen by hand when the CLI can write it.
 ${BLOCK_END}`;
 
+/** Prints an import plan (or result) from import_design. */
+function printImport(r) {
+  const p = r.plan;
+  const line = (label, o) => {
+    const parts = Object.entries(o).filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k}`);
+    return parts.length ? `  ${label}: ${parts.join(', ')}` : null;
+  };
+  const lines = [
+    `${r.applied ? 'Imported' : 'Plan (dry run, nothing written)'} · ${r.platform}`,
+    p.collections?.length ? `  mode collections: + ${p.collections.join(', ')}` : null,
+    line('tokens', p.tokens),
+    line('components', p.components),
+    line('screens', { create: p.screens.create, 'new version': p.screens.version, unchanged: p.screens.unchanged }),
+    ...p.blocked.map((b) => `  ✗ ${b.screen}: ${b.nextSteps.join(' ')}`),
+    r.report && (r.report.near.length || r.report.unmatched.length) ? `  values: ${r.report.exact} matched a token, ${r.report.near.length} close to one, ${r.report.unmatched.length} without a token` : null,
+    r.applied ? '  Review imported tokens and components in Specimo → Design system → Import review.' : '  Run again without --dry-run to import.',
+  ].filter(Boolean);
+  out(lines.join('\n'), r);
+}
+
 const commands = {
+  async import() {
+    const what = positionals[1];
+    if (what === 'tokens') {
+      const { readTokenFiles } = await import('../lib/import-tokens.mjs');
+      const files = positionals.slice(2);
+      if (!files.length) die('usage: specimo import tokens <files…> (e.g. src/styles/tokens.css tailwind.config.ts)');
+      for (const f of files) if (!fs.existsSync(f)) die(`no such file: ${f}`);
+      let read;
+      try { read = readTokenFiles(files); } catch (e) { die(e.message); }
+      if (!read.tokens.length) die(`no tokens found in ${files.join(', ')}`);
+      const { dropUnresolved } = await import('../lib/import-tokens.mjs');
+      const existing = await call('get_tokens', {}).catch(() => null);
+      const existingNames = (Array.isArray(existing) ? existing : existing?.tokens ?? []).map((t) => t.name).filter(Boolean);
+      const resolved = dropUnresolved(read.tokens, existingNames);
+      read.tokens = resolved.tokens;
+      if (resolved.skipped.length && !opt.json) process.stdout.write(`  skipped ${resolved.skipped.length} token(s) that point at variables defined elsewhere: ${resolved.skipped.slice(0, 6).map((x) => `${x.name} → ${x.missing.join(', ')}`).join('; ')}${resolved.skipped.length > 6 ? ' …' : ''}\n`);
+      const r = await call('import_design', { platform: opt.platform || 'web', source: opt.source || path.basename(process.cwd()), dryRun: !!opt['dry-run'], collections: read.collections.length ? read.collections : undefined, tokens: read.tokens });
+      if (!opt.json) process.stdout.write(read.files.map((f) => `  ${f.file}: ${f.count} token(s) (${f.kind})`).join('\n') + '\n');
+      return printImport(r);
+    }
+    if (what === 'components' && opt.storybook) {
+      const r = await call('import_storybook', { url: opt.storybook });
+      return out(`Importing ${opt.storybook} in the background: a component per story title, a variant per story, waiting in import review. Check progress with: specimo call import_storybook '{"status":true}'`, r);
+    }
+    die('usage: specimo import tokens <files…> [--dry-run] · specimo import components (--base-url <url> --route <path> --component key=selector | --storybook <url>) · specimo import screens --base-url <url> --route <path>…');
+  },
+
   async login() {
     const t = opt.token || positionals[1];
     if (!t || !/^adp_/.test(t)) die('usage: specimo login --token <adp_…>');
