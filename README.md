@@ -46,8 +46,23 @@ specimo import screens --base-url http://localhost:3000 --route / --route /event
 specimo import screens --base-url http://localhost:3000 --route / --route /events=event-list --storage-state auth.json
 ```
 
-Each route becomes a draft screen: values that equal a token use it, components are recognized by class name, text,
-links and icons are kept. Values without a token stay as they are and are listed with a suggested token name.
+Each route becomes a draft screen captured as the app renders it: its own CSS and DOM, fonts and images uploaded once
+as assets, live form values, animations at their end state. `--hide <selector>` leaves cookie banners and similar out.
+To turn a captured screen into one built from your tokens and components, use "Rebuild with the design system" on it.
+
+**Cleaning up.** Delete several screens, tokens or components at once, by name or with `*` / `?` patterns:
+
+```bash
+specimo delete tokens 'color.legacy.*' --dry-run    # lists what would go, deletes nothing
+specimo delete tokens 'color.legacy.*'              # asks you to type "yes" first
+specimo delete screens draft-checkout draft-cart --yes   # scripts and CI: --yes skips the question
+specimo delete components old-badge old-chip --json
+```
+
+Nothing is deleted if a name matches nothing, or if one of the items is protected: screens with an approved version (a
+person approved them, so only a person deletes them, in Specimo), components or tokens approved screens still use, and
+items from a shared library. Deleted screens and components can be restored for 30 days (Project settings → Trash);
+deleted tokens can't. Needs a read/write token.
 
 **Hybrid mode.** `specimo init` writes a short block into your agent instructions: use the CLI for anything that
 becomes a file, and the Specimo MCP tools for conversation (reviews, comments, saving screen versions). MCP keeps

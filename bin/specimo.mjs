@@ -10,6 +10,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import readline from 'node:readline';
 
 // `specimo check …` (DSGN-182) lives in @specimo/check (it needs a browser); keep this CLI dependency-free and delegate.
 const importScreens = process.argv[2] === 'import' && (process.argv[3] === 'screens' || (process.argv[3] === 'components' && !process.argv.includes('--storybook')));
@@ -47,6 +48,9 @@ Usage: specimo <command> [options]
   screen <key> [--out <dir>] [--target react|vue|angular|html|react-native|swiftui|compose] [--version approved|latest|<n>]
                                  Write a screen as code (React: <Name>.tsx + <Name>.css)
   component <key>                Print one component: variants, docs, code mappings
+  delete screens|tokens|components <name|pattern>… [--dry-run] [--yes]
+                                 Delete several at once; patterns like "color.legacy.*" match by name. Asks before
+                                 deleting (scripts pass --yes). Screens and components can be restored for 30 days.
   call <tool> [json-args]        Call any Specimo MCP tool and print the result
   check [--base-url <url>] [--screen <key>]
                                  Compare your running app with the approved designs (uses @specimo/check)
@@ -67,7 +71,7 @@ const { values: opt, positionals } = parseArgs({
   options: {
     token: { type: 'string' }, api: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' }, target: { type: 'string' },
     version: { type: 'string' }, sections: { type: 'string' }, full: { type: 'boolean' }, file: { type: 'string' }, json: { type: 'boolean' },
-    'dry-run': { type: 'boolean' }, platform: { type: 'string' }, source: { type: 'string' }, storybook: { type: 'string' },
+    'dry-run': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, platform: { type: 'string' }, source: { type: 'string' }, storybook: { type: 'string' },
     help: { type: 'boolean', short: 'h' }, 'show-version': { type: 'boolean', short: 'v' },
   },
 });
@@ -220,6 +224,60 @@ const commands = {
     const file = opt.out || (m ? m[1] ?? m[2] : `tokens.${format}`);
     const w = writeFile(file, content);
     out(`Wrote ${w.file} (${format}, ${w.bytes} bytes)`, { ...w, format });
+  },
+
+  // DSGN-299: delete screens, tokens or components by name or glob pattern, in bulk.
+  async delete() {
+    const kinds = { screen: 'screens', screens: 'screens', token: 'tokens', tokens: 'tokens', component: 'components', components: 'components' };
+    const kind = kinds[positionals[1]];
+    const patterns = positionals.slice(2);
+    if (!kind || !patterns.length) die('usage: specimo delete screens|tokens|components <name|pattern>… [--dry-run] [--yes]', 2);
+    // What exists: names, plus why an item can't be deleted from here.
+    let items;
+    if (kind === 'screens') {
+      const list = await call('list_screens');
+      items = (Array.isArray(list) ? list : list.items ?? []).map((x) => ({ name: x.key, blocked: x.status && x.status !== 'draft' ? 'approved: only a person can delete it, in Specimo' : null }));
+    } else if (kind === 'tokens') {
+      const ds = await call('get_design_system');
+      items = (ds.tokens ?? []).map((x) => ({ name: x.name, blocked: x.library ? `from the library "${x.library?.name ?? x.library}": change it there` : null }));
+    } else {
+      const ds = await call('get_design_system');
+      items = (ds.components ?? []).map((x) => ({ name: x.key, blocked: x.library ? `from the library "${x.library?.name ?? x.library}": change it there` : null }));
+    }
+    const glob = (p) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
+    const picked = new Map();
+    const unmatched = [];
+    for (const p of patterns) {
+      const re = glob(p);
+      const hits = items.filter((i) => re.test(i.name));
+      if (!hits.length) unmatched.push(p);
+      for (const h of hits) picked.set(h.name, h);
+    }
+    if (unmatched.length) die(`no ${kind} match ${unmatched.map((u) => `"${u}"`).join(', ')}. Nothing was deleted.`);
+    const list = [...picked.values()];
+    const blocked = list.filter((i) => i.blocked);
+    if (blocked.length) die(`can't delete ${blocked.map((b) => `${b.name} (${b.blocked})`).join('; ')}. Leave ${blocked.length > 1 ? 'them' : 'it'} out. Nothing was deleted.`);
+    const names = list.map((i) => i.name);
+    const restorable = kind === 'tokens' ? 'Deleted tokens can\'t be restored.' : `Deleted ${kind} can be restored for 30 days (Project settings → Trash).`;
+    if (opt['dry-run']) return out(`Would delete ${names.length} ${kind}:\n${names.map((n) => `  ${n}`).join('\n')}\n${restorable}`, { dryRun: true, kind, names });
+    if (!opt.yes) {
+      if (!process.stdin.isTTY) die(`refusing to delete ${names.length} ${kind} without confirmation: pass --yes (or --dry-run to see the list).`, 2);
+      process.stderr.write(`Delete ${names.length} ${kind}?\n${names.map((n) => `  ${n}`).join('\n')}\n${restorable}\n`);
+      const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+      // Ctrl-D or closed input counts as "no".
+      const answer = await new Promise((r) => { rl.on('close', () => r('')); rl.question('Type "yes" to delete: ', r); });
+      rl.close();
+      if (answer.trim().toLowerCase() !== 'yes') die('cancelled. Nothing was deleted.', 1);
+    }
+    const tool = { screens: 'delete_screens', tokens: 'delete_tokens', components: 'delete_components' }[kind];
+    const done = [];
+    for (let i = 0; i < names.length; i += 200) {
+      const chunk = names.slice(i, i + 200);
+      const r = await call(tool, kind === 'tokens' ? { names: chunk } : { keys: chunk });
+      if (kind === 'tokens') { if ((r.deleted ?? 0) < chunk.length) process.stderr.write(`specimo: ${chunk.length - (r.deleted ?? 0)} of these tokens were already gone\n`); done.push(...chunk); }
+      else done.push(...(r.deleted ?? []));
+    }
+    out(`Deleted ${done.length} ${kind}:\n${done.map((n) => `  ${n}`).join('\n')}\n${restorable}`, { kind, deleted: done });
   },
 
   async screens() {
