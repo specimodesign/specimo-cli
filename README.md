@@ -50,6 +50,25 @@ Each route becomes a draft screen captured as the app renders it: its own CSS an
 as assets, live form values, animations at their end state. `--hide <selector>` leaves cookie banners and similar out.
 To turn a captured screen into one built from your tokens and components, use "Rebuild with the design system" on it.
 
+Native and React Native screens (`--native ios|android`, `--platform react-native`) import as real component instances
+when the app says which component an element is: write `id@component:variant` into the element's id, or map the ids
+it already has in `specimo.components.json` at the root of the repo:
+
+```json
+{
+  "version": 1,
+  "ids": { "login-submit": "button:primary", "*-card": "card" },
+  "code": { "button": { "ios": { "path": "Sources/UI/PrimaryButton.swift" } } }
+}
+```
+
+```bash
+specimo import mappings --dry-run   # proposes the "code" section: where each component lives in your code
+```
+
+Every import prints which components it placed and which names it didn't know. Mappings are proposals; a person
+approves them in Specimo.
+
 **Cleaning up.** Delete several screens, tokens or components at once, by name or with `*` / `?` patterns:
 
 ```bash

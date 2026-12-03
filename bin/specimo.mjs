@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import readline from 'node:readline';
 
 // `specimo check …` (DSGN-182) lives in @specimo/check (it needs a browser); keep this CLI dependency-free and delegate.
-const importScreens = process.argv[2] === 'import' && (process.argv[3] === 'screens' || (process.argv[3] === 'components' && !process.argv.includes('--storybook')));
+const importScreens = process.argv[2] === 'import' && (process.argv[3] === 'screens' || process.argv[3] === 'mappings' || (process.argv[3] === 'components' && !process.argv.includes('--storybook')));
 if (process.argv[2] === 'check' || process.argv[2] === 'lint' || importScreens) {
   // `specimo lint tokens` (DSGN-196) and `specimo import screens` (DSGN-250, needs a browser) are the same package's subcommands.
   const args = process.argv[2] === 'lint' || importScreens ? process.argv.slice(2) : process.argv.slice(3);
@@ -62,6 +62,8 @@ Usage: specimo <command> [options]
                                  Capture components from the running app (or --storybook <url>); variants from matches
   import screens --base-url <url> --route / --route /events [--dry-run]
                                  Capture screens from the running app and import them as drafts (uses @specimo/check)
+  import mappings [--components-file specimo.components.json] [--dry-run]
+                                 Propose where each component lives in your code (the file's "code" section)
 
 Options: --token <t>  --api <url>  --json (machine-readable output)  -h, --help  -v, --version
 `;
@@ -119,7 +121,7 @@ writes straight to disk, so the file never passes through your context:
 - \`specimo tokens --format css --out src/styles/tokens.css\` (formats: ${TOKEN_FORMATS.join(', ')})
 - \`specimo screen <key> --out src/screens\` (React files for an approved screen; \`--target vue|angular|html\` for those, \`--target react-native\` for React Native, \`--target swiftui\` for iOS, \`--target compose\` for Android; \`--version latest\` for a draft)
 - \`specimo context\` (compact design context), \`specimo screens\`, \`specimo component <key>\`
-- Moving an existing app into Specimo, in order: \`specimo import tokens <files…>\` (CSS, Tailwind, DTCG, TS objects, .xcassets, Swift, Android resources, Compose), then \`specimo import components\` (\`--base-url … --component key=selector\`, \`--storybook <url>\`, or \`--native ios|android\` for previews), then \`specimo import screens\` (\`--base-url … --route …\`, or \`--native ios|android --snapshots <dir>\`). Use \`--dry-run\` first; never re-create an existing app over MCP
+- Moving an existing app into Specimo, in order: \`specimo import tokens <files…>\` (CSS, Tailwind, DTCG, TS objects, .xcassets, Swift, Android resources, Compose), then \`specimo import components\` (\`--base-url … --component key=selector\`, \`--storybook <url>\`, or \`--native ios|android\` for previews), then \`specimo import screens\` (\`--base-url … --route …\`, or \`--native ios|android --snapshots <dir>\`). Screens and components import as real component instances when the app says which component an element is: write \`id@component:variant\` into the element's id (accessibilityIdentifier, testTag, testID), or map the ids it already has in \`specimo.components.json\` (\`"ids": { "login-submit": "button:primary", "*-card": "card" }\`); \`specimo import mappings\` proposes the file's \`code\` section (where each component lives in code) for a person to approve. Use \`--dry-run\` first; never re-create an existing app over MCP
 - \`specimo check --base-url http://localhost:3000 --screen <key>\` before opening a PR that implements a screen: it compares
   the running app with the approved design (keep the \`data-specimo-id\` attributes from exported code; never lower
   severities in .specimo.json to make it pass). If the "Specimo shipped parity" CI job fails, read its
@@ -174,7 +176,7 @@ const commands = {
       const r = await call('import_storybook', { url: opt.storybook });
       return out(`Importing ${opt.storybook} in the background: a component per story title, a variant per story, waiting in import review. Check progress with: specimo call import_storybook '{"status":true}'`, r);
     }
-    die('usage: specimo import tokens <files…> [--dry-run] · specimo import components (--base-url <url> --route <path> --component key=selector | --storybook <url>) · specimo import screens --base-url <url> --route <path>…');
+    die('usage: specimo import tokens <files…> [--dry-run] · specimo import components (--base-url <url> --route <path> --component key=selector | --storybook <url>) · specimo import screens --base-url <url> --route <path>… · specimo import mappings');
   },
 
   async login() {
