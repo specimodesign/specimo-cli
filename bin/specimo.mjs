@@ -10,6 +10,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { existsSync } from 'node:fs';
 import readline from 'node:readline';
 
 // `specimo check …` (DSGN-182) lives in @specimo/check (it needs a browser); keep this CLI dependency-free and delegate.
@@ -19,8 +20,10 @@ if (process.argv[2] === 'check' || process.argv[2] === 'lint' || importScreens) 
   const args = process.argv[2] === 'lint' || importScreens ? process.argv.slice(2) : process.argv.slice(3);
   let bin = null;
   try {
-    const pkg = createRequire(path.join(process.cwd(), 'noop.js')).resolve('@specimo/check/package.json');
-    bin = path.join(path.dirname(pkg), 'bin', 'specimo-check.js');
+    // The package's exports do not list package.json, so resolve its entry and walk up to the package folder.
+    let dir = path.dirname(createRequire(path.join(process.cwd(), 'noop.js')).resolve('@specimo/check'));
+    while (!existsSync(path.join(dir, 'bin', 'specimo-check.js')) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+    if (existsSync(path.join(dir, 'bin', 'specimo-check.js'))) bin = path.join(dir, 'bin', 'specimo-check.js');
   } catch {}
   const r = bin ? spawnSync(process.execPath, [bin, ...args], { stdio: 'inherit' }) : spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['-y', '@specimo/check@latest', ...args], { stdio: 'inherit' });
   process.exit(r.status ?? 2);
@@ -122,7 +125,8 @@ writes straight to disk, so the file never passes through your context:
 - \`specimo tokens --format css --out src/styles/tokens.css\` (formats: ${TOKEN_FORMATS.join(', ')})
 - \`specimo screen <key> --out src/screens\` (React files for an approved screen; \`--target vue|angular|html\` for those, \`--target react-native\` for React Native, \`--target swiftui\` for iOS, \`--target compose\` for Android; \`--version latest\` for a draft)
 - \`specimo context\` (compact design context), \`specimo screens\`, \`specimo component <key>\`
-- Moving an existing app into Specimo, in order: \`specimo import tokens <files…>\` (CSS, Tailwind, DTCG, TS objects, .xcassets, Swift, Android resources, Compose), then \`specimo import components\` (\`--base-url … --component key=selector\`, \`--storybook <url>\`, or \`--native ios|android\` for previews), then \`specimo import screens\` (\`--base-url … --route …\`, or \`--native ios|android --snapshots <dir>\`). Screens and components import as real component instances when the app says which component an element is: write \`id@component:variant\` into the element's id (accessibilityIdentifier, testTag, testID), or map the ids it already has in \`specimo.components.json\` (\`"ids": { "login-submit": "button:primary", "*-card": "card" }\`); \`specimo import mappings\` proposes the file's \`code\` section (where each component lives in code) for a person to approve. Use \`--dry-run\` first; never re-create an existing app over MCP
+- Moving an existing app into Specimo: you write the tokens, components and screens yourself with the MCP tools (\`specimo call <tool>\`), so a person finds a real design system and screens built from it. The CLI gives you the reference: \`specimo import tokens <files…>\` reads the theme (CSS, Tailwind, DTCG, TS objects, .xcassets, Swift, Android resources, Compose; tidy the result), and \`specimo import screens --base-url … --route /login=login --reference <dir>\` (at \`--viewport mobile\` and \`desktop\`) writes a picture and every element's measured box and styles per screen, sending nothing to Specimo; on native the snapshot folder of the capture helper is the reference. A screen imported as it is (\`specimo import screens\` without \`--reference\`, \`specimo import components\`) is a capture: a quick record or a draft, not the design. Screens and components import as real component instances when the app says which component an element is: write \`id@component:variant\` into the element's id (accessibilityIdentifier, testTag, testID), or map the ids it already has in \`specimo.components.json\` (\`{ "version": 1, "ids": { "login-submit": "button:primary", "*-card": "card" } }\`); \`specimo import mappings\` proposes the file's \`code\` section (where each component lives in code) for a person to approve. Use \`--dry-run\` first
+- After a move, check it by eye and with the tool: open each saved screen's preview next to the app's picture, then \`specimo check --base-url … --version latest\` (web, at \`--viewport mobile\` and \`desktop\`) or \`specimo check --native ios|android --snapshots <dir> --version latest\`. A pixel percentage alone is not a verdict: look at weights, underlines, colours and wrapping. Fix differences in the token or component when shared, in the screen otherwise, at most five rounds a screen; the running app is the truth, so never redesign during a move. The full steps are the \`import_from_codebase\` prompt and the guide topic "Moving an existing app".
 - \`specimo check --base-url http://localhost:3000 --screen <key>\` before opening a PR that implements a screen: it compares
   the running app with the approved design (keep the \`data-specimo-id\` attributes from exported code; never lower
   severities in .specimo.json to make it pass). If the "Specimo shipped parity" CI job fails, read its

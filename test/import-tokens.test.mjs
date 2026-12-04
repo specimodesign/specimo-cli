@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readCss, readTokenJson, readTokenFile, readTokenFiles, typeOf } from '../lib/import-tokens.mjs';
+import { readObject, readCss, readTokenJson, readTokenFile, readTokenFiles, typeOf } from '../lib/import-tokens.mjs';
 
 const byName = (r) => Object.fromEntries(r.tokens.map((t) => [t.name, t]));
 
@@ -131,4 +131,21 @@ test('DSGN-252: React Native theme files load with react-native, Tamagui and Res
   const rs = byName(readTokenFile(join(dir, 'restyle.js')));
   assert.equal(rs['colors.main.background'].value, '#fafafa');
   assert.equal(rs['border.radii.m'].type, 'radius');
+});
+
+test('React Native shadow recipes become one shadow token; motion numbers are never sizes', async () => {
+  const { readObject } = await import('../lib/import-tokens.mjs');
+  const by = Object.fromEntries(readObject({
+    motion: { appearMs: 150, spring: { damping: 18, stiffness: 220 } },
+    shadow: { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
+    shadows: { card: { shadowColor: '#19323C', shadowOpacity: 0.5, shadowRadius: 4, shadowOffset: { width: 1, height: 2 } } },
+    space: { md: 12 },
+  }, 'theme.ts').map((x) => [x.name, x]));
+  assert.deepEqual(Object.keys(by).filter((k) => k.startsWith('shadow')).sort(), ['shadow', 'shadows.card'], 'one token per recipe, not one per number');
+  assert.equal(by.shadow.type, 'shadow');
+  assert.equal(by.shadow.value, '0px 3px 12px rgba(0, 0, 0, 0.06)');
+  assert.equal(by['shadows.card'].value, '1px 2px 4px rgba(25, 50, 60, 0.5)');
+  assert.equal(by['space.md'].value, '12px');
+  for (const k of Object.keys(by).filter((x) => x.startsWith('motion'))) { assert.equal(by[k].type, 'other', k); assert.doesNotMatch(by[k].value, /px/, k); }
+  assert.ok(Object.keys(by).some((x) => x.startsWith('motion')));
 });

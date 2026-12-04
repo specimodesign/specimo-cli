@@ -19,7 +19,10 @@ specimo call get_tokens '{"prefix":"color.status"}'   # any MCP tool
 
 Token formats: css, scss, tailwind, json, swift, compose, android, react-native.
 
-**Moving an existing app into Specimo.** Import instead of re-creating things by hand:
+**Moving an existing app into Specimo.** Ask your agent to move it: it writes tokens, components and screens with the MCP
+tools and uses the CLI to read your theme and to measure the running app
+(`specimo import screens … --reference <dir>` writes a picture and the measured values per screen and sends nothing).
+Tokens can be read straight from your files:
 
 ```bash
 specimo import tokens src/styles/tokens.css tailwind.config.ts --dry-run   # shows the plan, writes nothing
