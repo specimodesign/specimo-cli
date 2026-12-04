@@ -55,6 +55,7 @@ Usage: specimo <command> [options]
   check [--base-url <url>] [--screen <key>]
                                  Compare your running app with the approved designs (uses @specimo/check)
   lint tokens [paths…]           Find hard-coded colours and sizes that should be design tokens
+  lint screen <key>|--html file  Which platforms a screen exports to exactly (the portable profile)
   import tokens <files…> [--dry-run] [--platform web] [--source <name>]
                                  Move an existing app's tokens into Specimo (CSS variables, Tailwind config,
                                  DTCG/Style Dictionary JSON, JS/TS token objects); they wait in import review
